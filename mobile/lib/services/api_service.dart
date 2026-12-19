@@ -38,13 +38,18 @@ class ApiService {
     });
   }
 
-  Future<List<Semaforo>> _get(String caminho, Map<String, String> params) async {
+  Future<List<Semaforo>> _get(
+    String caminho,
+    Map<String, String> params,
+  ) async {
     final uri = Uri.parse(AppConfig.apiBaseUrl)
         .replace(path: caminho, queryParameters: params);
     try {
-      final resp = await _client.get(uri).timeout(const Duration(seconds: 10));
+      final resp = await _client.get(uri).timeout(const Duration(seconds: 60));
       if (resp.statusCode != 200) {
-        throw ApiException('O servidor respondeu com erro (${resp.statusCode}).');
+        throw ApiException(
+          'O servidor respondeu com erro (${resp.statusCode}).',
+        );
       }
       final dados = jsonDecode(utf8.decode(resp.bodyBytes)) as List<dynamic>;
       return dados

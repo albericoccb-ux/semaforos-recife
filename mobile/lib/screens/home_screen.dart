@@ -6,6 +6,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../models/semaforo.dart';
 import '../services/api_service.dart';
+import '../theme.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
@@ -45,7 +46,7 @@ class _HomeScreenState extends State<HomeScreen> {
       return;
     }
     _debounce = Timer(const Duration(milliseconds: 400), () {
-      _executar(() => _api.buscar(texto.trim()));
+      _executar(() => _api.buscar(termo));
     });
   }
 
@@ -104,11 +105,68 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
-  Future<void> _abrirRota(Semaforo s) async {
+  /// Pergunta como o usuário quer chegar e abre a rota no Google Maps.
+  Future<void> _escolherRota(Semaforo s) async {
+    final modo = await showModalBottomSheet<String>(
+      context: context,
+      showDragHandle: true,
+      builder: (contextoFolha) {
+        Widget opcao(IconData icone, String titulo, String modo) {
+          return ListTile(
+            leading: Icon(icone, color: AppColors.verde),
+            title: Text(titulo),
+            onTap: () => Navigator.pop(contextoFolha, modo),
+          );
+        }
+
+        return SafeArea(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(24, 0, 24, 12),
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Semáforo nº ${s.id}',
+                        style: const TextStyle(
+                          fontWeight: FontWeight.bold,
+                          fontSize: 16,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(s.descricao),
+                      Text(
+                        s.bairro,
+                        style: const TextStyle(color: Colors.grey),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              const Divider(height: 1),
+              opcao(Icons.directions_car, 'De carro', 'driving'),
+              opcao(Icons.directions_walk, 'A pé', 'walking'),
+              opcao(Icons.directions_transit, 'Transporte público', 'transit'),
+              const SizedBox(height: 8),
+            ],
+          ),
+        );
+      },
+    );
+    if (modo != null && mounted) {
+      await _abrirRota(s, modo);
+    }
+  }
+
+  Future<void> _abrirRota(Semaforo s, String modo) async {
     final uri = Uri.https('www.google.com', '/maps/dir/', {
       'api': '1',
       'destination': '${s.latitude},${s.longitude}',
-      'travelmode': 'driving',
+      'travelmode': modo,
     });
     var abriu = false;
     try {
@@ -131,7 +189,16 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Semáforos Recife')),
+      appBar: AppBar(
+        title: const Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            LuzesSemaforo(),
+            SizedBox(width: 10),
+            Text('Semáforos Recife'),
+          ],
+        ),
+      ),
       body: Column(
         children: [
           Padding(
@@ -179,28 +246,34 @@ class _HomeScreenState extends State<HomeScreen> {
       return const Center(child: CircularProgressIndicator());
     }
     if (_erro != null) {
-      return _mensagem(Icons.error_outline, _erro!);
+      return _mensagem(Icons.error_outline, _erro!, AppColors.vermelho);
     }
     if (!_jaBuscou) {
       return _mensagem(
         Icons.traffic,
-        'Digite o nome de uma rua, avenida ou bairro, ou toque em "Perto de mim".',
+        'Digite o número do semáforo, o nome de uma rua, avenida ou bairro, ou toque em "Perto de mim".',
+        AppColors.verde,
       );
     }
     if (_resultados.isEmpty) {
-      return _mensagem(Icons.search_off, 'Nenhum semáforo encontrado.');
+      return _mensagem(
+        Icons.search_off,
+        'Nenhum semáforo encontrado.',
+        AppColors.amarelo,
+      );
     }
     return ListView.separated(
       itemCount: _resultados.length,
-      separatorBuilder: (_, __) => const Divider(height: 1),
+      separatorBuilder: (context, index) => const Divider(height: 1),
       itemBuilder: (context, i) {
         final s = _resultados[i];
-        final distancia = s.distanciaM == null
-            ? ''
-            : ' • ${_formatarDistancia(s.distanciaM!)}';
+        final distancia =
+            s.distanciaM == null ? '' : ' • ${_formatarDistancia(s.distanciaM!)}';
         return ListTile(
           leading: CircleAvatar(
             radius: 22,
+            backgroundColor: AppColors.grafite,
+            foregroundColor: Colors.white,
             child: Text(
               '${s.id}',
               style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
@@ -208,21 +281,21 @@ class _HomeScreenState extends State<HomeScreen> {
           ),
           title: Text(s.descricao),
           subtitle: Text('${s.bairro}$distancia'),
-          trailing: const Icon(Icons.directions),
-          onTap: () => _abrirRota(s),
+          trailing: const Icon(Icons.directions, color: AppColors.verde),
+          onTap: () => _escolherRota(s),
         );
       },
     );
   }
 
-  Widget _mensagem(IconData icone, String texto) {
+  Widget _mensagem(IconData icone, String texto, Color cor) {
     return Center(
       child: Padding(
         padding: const EdgeInsets.all(32),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(icone, size: 48, color: Colors.grey),
+            Icon(icone, size: 56, color: cor),
             const SizedBox(height: 12),
             Text(texto, textAlign: TextAlign.center),
           ],

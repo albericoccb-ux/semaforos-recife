@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'screens/home_screen.dart';
+import 'theme.dart';
 
 void main() {
   runApp(const SemaforosApp());
@@ -14,10 +15,7 @@ class SemaforosApp extends StatelessWidget {
     return MaterialApp(
       title: 'Semáforos Recife',
       debugShowCheckedModeBanner: false,
-      theme: ThemeData(
-        colorScheme: ColorScheme.fromSeed(seedColor: Colors.green),
-        useMaterial3: true,
-      ),
+      theme: criarTema(),
       home: const HomeScreen(),
     );
   }

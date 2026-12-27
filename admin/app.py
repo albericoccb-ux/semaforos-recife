@@ -3,9 +3,12 @@
 Rodar, dentro da pasta admin e com o ambiente virtual do admin ativo:
     streamlit run app.py
 """
+import csv
+import io
 import os
 import re
 import unicodedata
+from datetime import date
 from typing import Optional
 from urllib.parse import urlparse
 
@@ -142,6 +145,51 @@ def excluir(semaforo_id: int):
         con.execute(text("DELETE FROM semaforos WHERE id = :id"), {"id": semaforo_id})
 
 
+CABECALHO = ["Sem. Nº", "Localização 1", "Localização 2", "Localização 3", "Localização 4",
+             "Bairro", "LOCAL CONCATENADO", "GEOLOCALIZAÇÃO", "EMPRESA", "REDE"]
+
+
+def linhas_para_exportar():
+    """Todos os semáforos, nas mesmas colunas da planilha original."""
+    with engine.connect() as con:
+        registros = con.execute(text(
+            "SELECT id, localizacao_1, localizacao_2, localizacao_3, localizacao_4, bairro, "
+            "descricao, latitude, longitude, empresa, rede FROM semaforos ORDER BY id"
+        )).all()
+    return [
+        [r[0], r[1], r[2], r[3] or "", r[4] or "", r[5], r[6], f"{r[7]}, {r[8]}", r[9], r[10] or ""]
+        for r in registros
+    ]
+
+
+def gerar_xlsx(linhas) -> bytes:
+    from openpyxl import Workbook
+    from openpyxl.styles import Font
+
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "Semáforos"
+    ws.append(CABECALHO)
+    for celula in ws[1]:
+        celula.font = Font(bold=True)
+    for linha in linhas:
+        ws.append(linha)
+    ws.freeze_panes = "A2"
+    for coluna, largura in zip("ABCDEFGHIJ", [9, 32, 32, 28, 20, 22, 48, 24, 14, 26]):
+        ws.column_dimensions[coluna].width = largura
+    saida = io.BytesIO()
+    wb.save(saida)
+    return saida.getvalue()
+
+
+def gerar_csv(linhas) -> bytes:
+    saida = io.StringIO()
+    escritor = csv.writer(saida)
+    escritor.writerow(CABECALHO)
+    escritor.writerows(linhas)
+    return saida.getvalue().encode("utf-8-sig")  # abre certo no Excel, com acentos
+
+
 def aviso(tipo: str, mensagem: str):
     """Guarda uma mensagem para aparecer depois do próximo recarregamento."""
     st.session_state["aviso"] = (tipo, mensagem)
@@ -182,7 +230,7 @@ if "aviso" in st.session_state:
     (st.success if tipo == "ok" else st.error)(msg)
 
 empresas = empresas_existentes()
-aba_editar, aba_novo = st.tabs(["Buscar e editar", "Novo semáforo"])
+aba_editar, aba_novo, aba_exportar = st.tabs(["Buscar e editar", "Novo semáforo", "Exportar"])
 
 with aba_editar:
     termo = st.text_input("Buscar por número, rua, avenida ou bairro", key="termo")
@@ -234,3 +282,31 @@ with aba_novo:
             st.rerun()
         except ValueError as e:
             st.error(str(e))
+
+with aba_exportar:
+    st.subheader("Exportar para planilha")
+    st.write(
+        "Gera uma planilha com **todos os semáforos do banco**, nas mesmas colunas da "
+        "planilha original. Serve de backup e para consultar os dados fora do sistema."
+    )
+    if st.button("Gerar planilha com os dados atuais"):
+        linhas = linhas_para_exportar()
+        st.session_state["export"] = {
+            "total": len(linhas),
+            "dia": date.today().isoformat(),
+            "xlsx": gerar_xlsx(linhas),
+            "csv": gerar_csv(linhas),
+        }
+    exp = st.session_state.get("export")
+    if exp:
+        st.success(f"Planilha pronta: {exp['total']} semáforos (dados de {exp['dia']}).")
+        c1, c2 = st.columns(2)
+        c1.download_button(
+            "Baixar Excel (.xlsx)", exp["xlsx"], file_name=f"semaforos_{exp['dia']}.xlsx",
+            mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        )
+        c2.download_button(
+            "Baixar CSV (.csv)", exp["csv"], file_name=f"semaforos_{exp['dia']}.csv",
+            mime="text/csv",
+        )
+        st.caption("Depois de editar semáforos, gere a planilha de novo para incluir as mudanças.")
